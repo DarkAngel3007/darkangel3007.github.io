@@ -54,6 +54,19 @@ awk '{b[$1]+=$10} END {for (ip in b) print b[ip], ip}' access.log | sort -rn  # 
 - `++` adds 1; `+= $10` adds that field. `x + $10` on its own computes and **throws the result away**.
 - `!seen[k]++` is a *filter* (true only on first sight) — drop it when you want to count every line.
 
+### awk — pass values in, quoted fields, two-file joins
+```bash
+awk -v ip=10.10.14.23 '$1==ip && $9>=400 {print $9, $7}' access.log   # shell value -> awk var (no $ inside awk)
+awk -F'"' '{c[$6]++} END {for (u in c) print c[u], u}' access.log | sort -rn   # tally User-Agents (split on quotes)
+awk -F: 'NR==FNR {c[$1]; next} /:::$/ && $4 in c {print $1}' cracked.txt secretsdump.txt   # who did I crack?
+```
+- `-v` only **defines** the variable — you still have to **use** it in the condition. Sanity-check by counting output lines.
+- `-F'"'` turns each quoted chunk into one field. Line ends in `"` → `$NF` is empty, so the UA is also `$(NF-1)`.
+- **Join skeleton:** `NR==FNR { load file 1; next }  test { act on file 2 }`. `NR` counts across all input, `FNR` resets per file, so `NR==FNR` is only true while reading file 1. `next` stops file-1 lines falling through.
+- `arr[k]` alone creates the key (a set). Membership is **`KEY in ARRAY`** — key from *this* line, array = your lookup set.
+- Filter on what a real line **looks like** (`/:::$/`), not on line numbers — headers and footer sections move.
+- `sub(/.*\\/, "", $1)` = sed's `s///` on just one field (here: strip `DOMAIN\`). `-v OFS=:` makes `print a, b` join with `:`.
+
 ### sed — substitute / extract with regex
 ```bash
 sed 's/old/new/g'                    # replace all
@@ -80,6 +93,9 @@ grep -i foo                          # case-insensitive
 grep '/bin/bash$'                    # ends with ...   ($ = end anchor, ^ = start anchor)
 grep '\.sh$'                         # files ending in .sh — ESCAPE the dot (. = any char), $ = end
 grep -oP '(?<=\()\w+(?=\))'          # print ONLY text inside ( ) — Perl lookarounds (?<=)(?=)
+grep -oP '(?<=\\)\S+(?= \(SidTypeUser\))'   # lookupsid -> usernames, users only, ONE command
+#   lookarounds must sit RIGHT NEXT TO the match — put the whole gap (" (SidType...") inside (?=...)
+#   \w = [A-Za-z0-9_] — it drops the $ in SVC_SQL$. Use \S+ ("up to the next space") for names.
 grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}'   # extract IPs (group+{3} repeat)
 grep -oE '[A-Za-z0-9._-]+@[A-Za-z0-9.-]+' # extract emails
 #   a char class matches ONE char — add +/*/{n} for a run: [a-z] -> [a-z]+
@@ -103,6 +119,15 @@ tr -s ' '                            # squeeze repeated spaces into one
 # lookupsid output: "1104: DOMAIN\Name (SidTypeUser)"  ->  clean username list
 lookupsid.py anonymous@$DOMAIN | grep SidTypeUser | awk '{print $2}' | cut -d'\' -f2 > users.txt
 #   grep -> only user objects | awk $2 -> DOMAIN\Name (field 2) | cut -> strip DOMAIN\
+#   one-command version: grep -oP '(?<=\\)\S+(?= \(SidTypeUser\))'
+
+# cracked NT hashes + secretsdump -> user:pass, appended to my creds file (pure awk)
+hashcat -m 1000 nt.hashes --show > cracked.txt          # hash:plaintext
+awk -F: -v OFS=: 'NR==FNR {c[$1]=substr($0,34); next}
+  /:::$/ && $4 in c {sub(/.*\\/, "", $1); print $1, c[$4]}' cracked.txt secretsdump.txt >> creds
+#   substr($0,34) = everything after "<32-char hash>:" -> passwords containing ':' survive
+#   sub() strips DOMAIN\ from the username only (cut -d'\' on the whole line breaks if a password has a \)
+#   several users, same password = reuse -> spray it. Hash 31d6cfe0d16ae931b73c59d7e0c089c0 = EMPTY password.
 
 # nmap greppable: pull just the open-port numbers
 grep -oP '\d+/open' scan.gnmap | cut -d/ -f1 | sort -un | paste -sd,   # -> 22,80,445,...
