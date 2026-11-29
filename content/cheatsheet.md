@@ -43,6 +43,17 @@ awk '{print $NF}'                    # last field, whatever the count
 - **Always single-quote the program** (`awk '{print $2}'`) — double quotes let the shell eat `$2`.
 - awk collapses runs of whitespace automatically, so `$2` is robust to extra spaces.
 
+### awk arrays — count / sum / dedupe across lines
+```bash
+awk '!seen[$1]++ {print $1}' access.log                          # unique IPs, FIRST-SEEN order (no sort)
+awk '{c[$9]++} END {for (s in c) print c[s], s}' access.log | sort -rn     # count per status code
+awk '{b[$1]+=$10} END {for (ip in b) print b[ip], ip}' access.log | sort -rn  # total bytes per IP
+```
+- Shape: `{ arr[GROUP-BY] OP }  END { for (k in arr) print arr[k], k }` — main block fills the notebook, `END` reads it.
+- `$9` = a column of the **current line**; the array persists. In `END` there is no current line — `$1` there is just the last line's leftover. Print `k`, not `$1`.
+- `++` adds 1; `+= $10` adds that field. `x + $10` on its own computes and **throws the result away**.
+- `!seen[k]++` is a *filter* (true only on first sight) — drop it when you want to count every line.
+
 ### sed — substitute / extract with regex
 ```bash
 sed 's/old/new/g'                    # replace all
@@ -51,6 +62,13 @@ sed -n '5,10p'                       # print only lines 5-10
 sed 's/^[0-9]*: //'                  # strip a leading "1104: " prefix
 sed 's/DOMAIN\\//'                   # drop a DOMAIN\ prefix (\\ = one backslash in sed)
 ```
+- **Extract-with-sed skeleton:** `s/ JUNK1 ( KEEP ) JUNK2 /\1/` — the pattern must match the **whole line**; anything it doesn't match survives into the output.
+  ```bash
+  echo 'MANAGER\Raven (SidTypeUser)' | sed -E 's/[A-Z]+\\([A-Za-z]+).*/\1/'   # -> Raven
+  echo 'MANAGER\Raven (SidTypeUser)' | sed -E 's/.*\\([^ ]+).*/\1/'          # same, domain-agnostic
+  ```
+- In `-E` mode `( )` = **group**, `\( \)` = **literal** paren (plain `sed` without `-E` is the reverse). "invalid reference \1" = you escaped your group away.
+- `\\` = literal backslash. A `/` right after it **closes the pattern** → "unknown option to `s'".
 
 ### grep — filter, and extract with -oP
 ```bash
@@ -97,6 +115,16 @@ tail -n +2 data.csv | cut -d',' -f3
 
 # build a numeric wordlist (port fuzzing etc.)
 seq 0 65535 > ports.txt        # or inline: -w <(seq 0 65535)
+```
+
+---
+
+## tmux — copy mode (scrollback without the mouse)
+```text
+prefix [          enter copy mode (vi keys)          q  quit
+?word  Enter      search UP (cursor starts at the bottom) — / searches DOWN; n = next. Case-sensitive.
+F/  t:  w  e      vi motions: back to '/', up-to-before ':', word hops — faster than arrows
+Space … Enter     start selection … copy             prefix ]  paste
 ```
 
 ---
