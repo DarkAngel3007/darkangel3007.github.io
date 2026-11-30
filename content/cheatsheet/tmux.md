@@ -31,8 +31,12 @@ prefix <arrow>   move focus          prefix ;   last pane        prefix q   show
 prefix z   zoom pane / unzoom        prefix x   kill pane        prefix { / }   swap panes
 prefix Ctrl-<arrow>   resize         prefix space   cycle layouts
 prefix !   break pane out to its own window
-prefix :join-pane -s <win>           pull a window back in as a pane
+prefix :join-pane -h -s <win>        pull a window back in as a pane (-h side by side; default -v = stacked)
+prefix :select-layout even-horizontal   rearrange in place: side by side (even-vertical = stacked)
 ```
+- **tmux's naming is inverted from how people say it:** `-h` = panes **side by side** (vertical divider), `-v` = **stacked** (the default for `split-window` and `join-pane`).
+- `prefix Ctrl-<arrow>` moves the **shared border** in the arrow's direction, whichever pane you're in. After the prefix you can keep tapping it (repeat window ~0.5s).
+- `prefix :` is a prompt for **any tmux command, minus the word `tmux`** — the same lines you'd put in `~/.tmux.conf`. Up-arrow recalls the last one.
 
 ### Copy mode (scrollback without the mouse)
 ```text
@@ -48,6 +52,11 @@ Space … Enter     start selection … copy                                 pre
 prefix :setw synchronize-panes on      # type once, runs in EVERY pane of the window (several hosts at once) — then: off
 tmux send-keys -t %3 'id' Enter        # type into another pane from the CLI (pane ids: tmux list-panes)
 tmux capture-pane -p -S - > pane.txt   # dump a pane's entire scrollback to a file (notes / writeups)
+tmux capture-pane -t %3 -pJS - > pane.txt   # ... of ANOTHER pane, with wrapped lines re-joined (-J) — long hashes/tokens stay whole
+tmux list-panes -F '#{pane_index} #{pane_id} #{pane_active}'   # index (position, shifts) vs %id (permanent) — script with the %id
+
+# send-keys: 'quoted text' is typed literally; Enter / C-c / Escape are key NAMES. Single-quote anything with spaces or $.
+# synchronize-panes danger: C-c and every keystroke go to ALL panes — easy to kill your listener or run target cmds locally.
 
 # build a layout non-interactively: listener on the left, working shell on the right
 tmux new-session -d -s work; tmux split-window -h -t work; tmux send-keys -t work.0 'nc -lvnp 4444' Enter

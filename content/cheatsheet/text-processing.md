@@ -24,6 +24,7 @@ cut -d':' -f1 /etc/passwd            # usernames (passwd is colon-separated)
 cut -d':' -f1,3,7 /etc/passwd        # fields 1,3,7
 cut -d',' -f2 data.csv               # 2nd CSV column
 cut -d'\' -f2   # split on a backslash (one backslash; in '' no escaping needed)
+cut -d',' -f2,4 --output-delimiter=':' creds.csv | tail -n +2   # user:pass, header dropped — pick fields AND rejoin with a new char
 ```
 - `cut` splits on a **literal single char** and treats each one as a boundary (two `::` = an empty field). It does NOT collapse repeated spaces — for whitespace use awk.
 
@@ -43,6 +44,7 @@ awk '{print $NF}'                    # last field, whatever the count
 ### awk arrays — count / sum / dedupe across lines
 ```bash
 awk '!seen[$1]++ {print $1}' access.log                          # unique IPs, FIRST-SEEN order (no sort)
+awk '(/"POST / || /" 500( |$)/) && !seen[$1]++ {print $1}' access.log   # unique IPs that POSTed OR got a 500 — one awk, no grep|sort|uniq
 awk '{c[$9]++} END {for (s in c) print c[s], s}' access.log | sort -rn     # count per status code
 awk '{b[$1]+=$10} END {for (ip in b) print b[ip], ip}' access.log | sort -rn  # total bytes per IP
 ```
@@ -50,6 +52,9 @@ awk '{b[$1]+=$10} END {for (ip in b) print b[ip], ip}' access.log | sort -rn  # 
 - `$9` = a column of the **current line**; the array persists. In `END` there is no current line — `$1` there is just the last line's leftover. Print `k`, not `$1`.
 - `++` adds 1; `+= $10` adds that field. `x + $10` on its own computes and **throws the result away**.
 - `!seen[k]++` is a *filter* (true only on first sight) — drop it when you want to count every line.
+- A bare `/re/` already tests the whole line — `$0 ~ /re/` is just the long form. `&&` binds tighter than `||`, so bracket the or-part: `(A || B) && !seen[$1]++`.
+- `for (k in arr)` prints in **hash order**, not file order — `!seen[...]++` keeps the order and needs no `END`.
+- Don't trust `$NF` to be the status code if lines can carry trailing junk — anchor it instead (`/" 500( |$)/` = right after the closing quote).
 
 ### awk — pass values in, quoted fields, two-file joins
 ```bash

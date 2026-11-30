@@ -47,7 +47,8 @@ ma  then  `a                    set mark a, jump back to it
 ### Bulk edits
 ```text
 qa … q   @a   10@a   @@         record macro into a, replay, replay 10x, repeat last
-Ctrl-v  select column  I# Esc   visual block: insert "#" on every selected line (also A, d, r)
+Ctrl-v  select column  I# Esc   visual block: insert "# " on every selected line (type the SPACE too) (also A, d, r)
+Ctrl-v  jjj  $A@x.htb Esc      append to the END of every line, even ragged lengths ($ first, or A pads to one column)
 :g/TODO/d                       delete every line matching a pattern
 :g/pat/normal @a                run macro a on every matching line
 :%!sort      :%!jq .            filter the whole buffer through a shell command (u to undo)
