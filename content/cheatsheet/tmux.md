@@ -57,6 +57,7 @@ tmux list-panes -F '#{pane_index} #{pane_id} #{pane_active}'   # index (position
 
 # send-keys: 'quoted text' is typed literally; Enter / C-c / Escape are key NAMES. Single-quote anything with spaces or $.
 # synchronize-panes danger: C-c and every keystroke go to ALL panes — easy to kill your listener or run target cmds locally.
+#   turn it OFF from the prefix : prompt, not by typing `tmux setw … off` in a shell — that line gets mirrored into every pane too.
 
 # build a layout non-interactively: listener on the left, working shell on the right
 tmux new-session -d -s work; tmux split-window -h -t work; tmux send-keys -t work.0 'nc -lvnp 4444' Enter

@@ -85,6 +85,27 @@ sed 's/DOMAIN\\//'                   # drop a DOMAIN\ prefix (\\ = one backslash
 - In `-E` mode `( )` = **group**, `\( \)` = **literal** paren (plain `sed` without `-E` is the reverse). "invalid reference \1" = you escaped your group away.
 - `\\` = literal backslash. A `/` right after it **closes the pattern** → "unknown option to `s'".
 
+### sed advanced — ranges, extract-only, delete, in-place, multi-edit
+```bash
+sed -E '/^[[:space:]]*([#;]|$)/d' app.conf          # strip comments (#/;, even indented) AND blank lines
+sed -nE 's/^pass = (.*)/\1/p' app.conf              # extract-only: print JUST the value after "pass = "
+sed -nE 's/^bind_pw = "([^"]*)"/\1/p' app.conf      # value from inside quotes, quotes dropped
+sed -nE 's/^([^=[:space:]]+)[[:space:]]*=[[:space:]]*"([^"]*)".*/\1: \2/p' .env   # EVERY quoted value, any key/spacing
+sed -n '/^-----BEGIN .*PRIVATE KEY-----$/,/^-----END .*PRIVATE KEY-----$/p' dump.txt > id_key && chmod 600 id_key
+sed -i.bak 's/^host = .*/host = 10.10.14.23/' app.conf               # edit in place, keep app.conf.bak
+sed -i.bak '/^\[database\]/,/^\[/ s/^host = .*/host = 10.10.14.23/' app.conf   # ...only inside [database]
+diff -u app.conf.bak app.conf                                         # old first, new second
+sed -e 's/.*/&@manager.htb/' -e 's/^/smtp:/' users.txt   # raven -> smtp:raven@manager.htb  (& = whole match)
+```
+- `-n` = print **nothing** unless told to. `p` does the telling: `'5,10p'` (command) or `s/…/…/p` (flag: print only lines where the substitution matched).
+- Extract-only must match the **whole line** (`^…` to `.*`) — `s///` replaces only the matched part, so anything outside leaks through (`# oldpass` kept its `# `). Unanchored `pass = ` also hits commented-out lines.
+- A bracket class `[...]` is **one character** — `[[:space:]]*[#;]` is two pieces side by side, never `[[[:space:]]+#;]`. Inside brackets `$` is literal, not end-of-line.
+- `^s*$` = zero-or-more letter **s** (works on empty lines by accident, misses whitespace-only ones) — you mean `^[[:space:]]*$`.
+- Prefer `[^"]*` over `.*` between delimiters — `.*` is greedy and runs to the **last** quote on the line.
+- `/re1/,/re2/` ranges: re-arm for every block; if re2 never matches (truncated dump) it prints to **EOF**. Use full, anchored markers — a stray "BEGIN … END" sentence fools `/BEGIN/,/END/`, and `OPENSSH` misses `RSA` keys.
+- `-i.bak` — the suffix must be **glued on**. `-i .bak` = no backup, and `.bak` is read as the script ("unknown command: `.'").
+- `-e` edits run in order on each line; `;` inside one script works too. Put an address before any command to scope it.
+
 ### grep — filter, and extract with -oP
 ```bash
 grep PATTERN file                    # pattern FIRST, file SECOND (no cat needed!)
@@ -130,6 +151,13 @@ awk -F: -v OFS=: 'NR==FNR {c[$1]=substr($0,34); next}
 #   substr($0,34) = everything after "<32-char hash>:" -> passwords containing ':' survive
 #   sub() strips DOMAIN\ from the username only (cut -d'\' on the whole line breaks if a password has a \)
 #   several users, same password = reuse -> spray it. Hash 31d6cfe0d16ae931b73c59d7e0c089c0 = EMPTY password.
+
+# dump with several private keys -> one file per key (sed can't count; awk can)
+awk '/^-----BEGIN .*PRIVATE KEY-----$/{n++; f="key"n}
+     f {print > f}
+     /^-----END .*PRIVATE KEY-----$/{close(f); f=""}' dump.txt     # -> key1, key2, ... then chmod 600 key*
+#   BEGIN sets the filename, f (non-empty = true) writes lines, END closes + clears so junk is skipped
+#   regex does nothing? test it alone first: grep -c 'PATTERN' file  (0 = typo — e.g. PRIVATEKEY)
 
 # nmap greppable: pull just the open-port numbers
 grep -oP '\d+/open' scan.gnmap | cut -d/ -f1 | sort -un | paste -sd,   # -> 22,80,445,...
