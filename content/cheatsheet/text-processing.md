@@ -5,7 +5,7 @@ draft = false
 weight = 10
 tags = ["cheatsheet", "reference"]
 categories = ["HTB"]
-summary = "cut, awk, sed, grep -oP, sort/uniq, loops/xargs/comm — pulling clean lists out of messy tool output."
+summary = "cut, awk, sed, grep -oP, sort/uniq, loops/xargs/comm, jq — pulling clean lists out of messy tool output."
 ShowToc = true
 +++
 
@@ -67,6 +67,10 @@ awk -F: 'NR==FNR {c[$1]; next} /:::$/ && $4 in c {print $1}' cracked.txt secrets
 - **Join skeleton:** `NR==FNR { load file 1; next }  test { act on file 2 }`. `NR` counts across all input, `FNR` resets per file, so `NR==FNR` is only true while reading file 1. `next` stops file-1 lines falling through.
 - `arr[k]` alone creates the key (a set). Membership is **`KEY in ARRAY`** — key from *this* line, array = your lookup set.
 - Filter on what a real line **looks like** (`/:::$/`), not on line numbers — headers and footer sections move.
+- **Set vs lookup table:** `c[$1]` only records that the key exists (good for `KEY in c`). `c[$1]=$2` stores a value **per key** → read it back with `c[$4]`. A plain variable (`pass=$2`) holds ONE value — every line overwrites it, so every match prints the last one.
+```bash
+awk -F: 'NR==FNR {c[$1]=$2; next} /:::$/ && $4 in c && c[$4]!="" {print $1":"c[$4]}' cracked.txt secretsdump.txt   # user:password (drops empty-hash Guest)
+```
 - `sub(/.*\\/, "", $1)` = sed's `s///` on just one field (here: strip `DOMAIN\`). `-v OFS=:` makes `print a, b` join with `:`.
 - `OFS` is a **variable**, not a flag — set it with `-v OFS=:`. `awk -OFS:` silently runs as `-O -F'S:'` (no error, wrong output). For two fields `$1":"$1` is shorter; `awk -F, -v OFS=: '{$1=$1}1'` rewrites a whole CSV as colon-separated.
 
@@ -157,6 +161,31 @@ grep -l target.htb data/* | xargs -I{} sh -c 'echo "{}: $(grep -c target.htb {})
 - `cmd | wc -l` counts the lines of the **list**, not the files — `xargs` turns the list into arguments.
 - Inside `xargs -I{} sh -c '…'`: grep still needs **PATTERN then FILE** (`{}`). No file → reads empty stdin → `0`; `data/*` → every file, every run. Single quotes keep `$( )` from running once in your own shell.
 - For a plain per-file count, `grep -c pat files…` already prints `file:count` → `grep -c pat data/* | grep -v ':0$'`.
+
+### jq — slicing JSON (BloodHound, ffuf -o json, nxc --json, APIs)
+```bash
+jq 'keys' f.json                          # top level: object -> field names | array -> indexes (0,1,2… = "it's a list")
+jq '.[0] | keys' users.json               # field names of the FIRST element — learn the shape before querying
+jq -r '.[].samaccountname' users.json     # one field from every element, raw (-r = no quotes)
+jq -r '.[] | select(.enabled) | .samaccountname' users.json | paste -sd,          # spray list, one line
+jq -r '.[] | select(.enabled and (.serviceprincipalname | length > 0))
+       | "\(.samaccountname) \(.serviceprincipalname | join(","))"' users.json    # Kerberoastable accounts
+jq -r '.[] | select(.description // "" | test("pass"; "i"))
+       | "\(.samaccountname): \(.description)"' users.json                       # passwords left in descriptions
+jq -r '.results[].length' ffuf.json | sort | uniq -c | sort -rn | head           # ffuf: find the junk-page size
+jq -r '.results[] | select(.length != 4521) | "\(.status) \(.length) \(.input.FUZZ)"' ffuf.json   # ffuf: only the real hits
+```
+- **The pipe drops context.** Each `|` passes on only the last output — after `.samaccountname` you hold a bare string, so `.enabled` is gone ("Cannot index string with string"). **Filter first, then pick:** `.[] | select(…) | .field`.
+- Inside `select` after `.results[]` you're already **in one element** — `.length`, not `.results.length`.
+- Fields start with a dot. A bare word (`samaccountname`) is a **function call** → "samaccountname/0 is not defined".
+- "Cannot index object with number" = top level is an object, not an array → `jq 'keys'` and go in by name (`.results[]`).
+- `"\(…)"` interpolation only works **inside a double-quoted jq string**; each `\( )` takes any filter, pipes included.
+- jq strings are always `"double"`. A `'` inside the shell's `'…'` closes the shell quote (`join(',')` reaches jq as `join(,)`).
+- jq is not the shell: `paste`/`cut` don't exist in there → `join(",")`, `split(":")`, `length`.
+- `test()` needs a string; missing fields are `null` → put the default **on the field, before test**: `.x // "" | test(…)`. Only `null` and `false` are falsy — `""` counts as **true**, so `test(…) // ""` keeps everything.
+- `A and B` / `or` / `not` (words, not `&&`). Wrap piped sub-conditions in `( )`.
+- Always `-r` when the output feeds another tool — otherwise every line keeps its `"quotes"`.
+- ffuf triage: a 403 (`backup`) or 302 (`dev`) is a lead too — don't filter to 200 only. `.git/HEAD` 200 = exposed repo → `git-dumper`.
 
 ### Worked recipes (the ones that keep coming up)
 ```bash

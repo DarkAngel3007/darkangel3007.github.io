@@ -20,3 +20,10 @@ ffuf -request req.txt -request-proto http -w <(seq 0 65535) -fs <baseline_size>
 - `FUZZ` must literally appear in the request file or nothing gets fuzzed.
 - Always filter: baseline one "miss" response first, then `-fs <size>` (or `-fw`/`-fc`).
   If `-fw 1` nukes everything, the filter's wrong — measure the real miss size and use `-fs`.
+
+**Triage `-o out.json -of json` with jq** — find the junk size, then show only what differs:
+```bash
+jq -r '.results[].length' out.json | sort | uniq -c | sort -rn | head
+jq -r '.results[] | select(.length != 4521) | "\(.status) \(.length) \(.input.FUZZ)"' out.json
+```
+(More jq on the text-processing page.)
