@@ -5,7 +5,7 @@ draft = false
 weight = 10
 tags = ["cheatsheet", "reference"]
 categories = ["HTB"]
-summary = "cut, awk, sed, grep -oP, sort/uniq — pulling clean lists out of messy tool output."
+summary = "cut, awk, sed, grep -oP, sort/uniq, loops/xargs/comm — pulling clean lists out of messy tool output."
 ShowToc = true
 +++
 
@@ -68,6 +68,7 @@ awk -F: 'NR==FNR {c[$1]; next} /:::$/ && $4 in c {print $1}' cracked.txt secrets
 - `arr[k]` alone creates the key (a set). Membership is **`KEY in ARRAY`** — key from *this* line, array = your lookup set.
 - Filter on what a real line **looks like** (`/:::$/`), not on line numbers — headers and footer sections move.
 - `sub(/.*\\/, "", $1)` = sed's `s///` on just one field (here: strip `DOMAIN\`). `-v OFS=:` makes `print a, b` join with `:`.
+- `OFS` is a **variable**, not a flag — set it with `-v OFS=:`. `awk -OFS:` silently runs as `-O -F'S:'` (no error, wrong output). For two fields `$1":"$1` is shorter; `awk -F, -v OFS=: '{$1=$1}1'` rewrites a whole CSV as colon-separated.
 
 ### sed — substitute / extract with regex
 ```bash
@@ -136,6 +137,26 @@ tr 'A-Z' 'a-z' < users.txt > users_lower.txt   # lowercase (case matters for pw 
 tr -d '\r'                           # strip carriage returns from Windows output
 tr -s ' '                            # squeeze repeated spaces into one
 ```
+
+### Loops / xargs / comm — one action per line
+```bash
+while read -r u; do echo "$u:$u"; done < users.txt          # loop over lines (ALWAYS -r; quote "$u")
+tail -n +2 creds.csv | while IFS=, read -r id user url pass; do echo "$user / $pass"; done   # split CSV into named vars
+while read -r u; do while read -r p; do echo "$u:$p"; done < passwords.txt; done < users.txt   # every user x every pass (11x4=44)
+comm -23 <(sort users.txt) <(sort tried.txt)                 # users NOT yet tried (set difference)
+seq -f 'http://target.htb/invoice/%g.pdf' 1 10               # numbered URL list (IDOR enumeration)
+printf '%s\n' http://target.htb/invoice/{1..10}.pdf          # same with brace expansion ({001..010} keeps zero-padding)
+grep -l target.htb data/* | xargs wc -l                      # stdin lines -> ARGUMENTS of one command
+grep -l target.htb data/* | xargs -I{} sh -c 'echo "{}: $(grep -c target.htb {})"'   # one run PER line, {} = that line
+```
+- **FFTP — filter first, then pipe.** Skip the header *before* the loop (`tail -n +2 f | while …`). `… done < f | tail -n +2` hides the header's output, but the body still **ran** on it (a real tool fires a junk login as `username`/`password`).
+- Feeding the loop from a pipe? Drop the `< file` after `done` — a redirect beats the pipe and silently brings the header back.
+- Loop vs awk: just reshaping text → `awk '{print $1":"$1}'`; running a **command** per line → loop.
+- Loop "only does the first line"? Something in the body (classically `ssh`) ate the loop's stdin → `ssh … < /dev/null`.
+- `comm` columns: 1 = only in a, 2 = only in b, 3 = both; `-23` hides 2 and 3. Input **must be sorted** ("not in sorted order" = wrong answers) → wrap each file in `<(sort f)`. Flags go first.
+- `cmd | wc -l` counts the lines of the **list**, not the files — `xargs` turns the list into arguments.
+- Inside `xargs -I{} sh -c '…'`: grep still needs **PATTERN then FILE** (`{}`). No file → reads empty stdin → `0`; `data/*` → every file, every run. Single quotes keep `$( )` from running once in your own shell.
+- For a plain per-file count, `grep -c pat files…` already prints `file:count` → `grep -c pat data/* | grep -v ':0$'`.
 
 ### Worked recipes (the ones that keep coming up)
 ```bash

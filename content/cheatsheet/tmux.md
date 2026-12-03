@@ -46,6 +46,7 @@ F/  t:  w  e      vi motions to place the cursor: back to '/', up-to-before ':',
 Space … Enter     start selection … copy                                 prefix ]  paste
 ```
 - Search is case-sensitive. `Space` straight after a search selects just one character — move to the start first.
+- Grab a **quoted value** (e.g. a password): `?bind_pw Enter  f" l  Space  t"  Enter` — anchor on the quotes; counting `w` hops breaks when the value is full of `@#!` (word-separators).
 
 ### Driving several panes / scripting
 ```bash
