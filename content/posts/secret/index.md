@@ -1,6 +1,6 @@
 +++
 title = "Secret"
-date = 2026-12-04T21:40:00+00:00
+date = 2026-12-04T21:00:00+00:00
 draft = false
 tags = ["machine", "Linux", "Easy"]
 categories = ["HTB"]
