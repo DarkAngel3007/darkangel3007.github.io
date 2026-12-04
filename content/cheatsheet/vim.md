@@ -48,6 +48,8 @@ ma  then  `a                    set mark a, jump back to it
 ```text
 qa … q   @a   10@a   @@         record macro into a, replay, replay 10x, repeat last
 Ctrl-v  select column  I# Esc   visual block: insert "# " on every selected line (type the SPACE too) (also A, d, r)
+                                I = In front of the block's LEFT edge · A = After its RIGHT edge. Text shows on line 1 only until Esc.
+                                Don't arrow-key around inside the block insert — it can cancel the copy to the other lines.
 Ctrl-v  jjj  $A@x.htb Esc      append to the END of every line, even ragged lengths ($ first, or A pads to one column)
 :g/TODO/d                       delete every line matching a pattern
 :g/pat/normal @a                run macro a on every matching line

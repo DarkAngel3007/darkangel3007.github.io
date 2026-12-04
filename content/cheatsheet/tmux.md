@@ -53,9 +53,13 @@ Space … Enter     start selection … copy                                 pre
 prefix :setw synchronize-panes on      # type once, runs in EVERY pane of the window (several hosts at once) — then: off
 tmux send-keys -t %3 'id' Enter        # type into another pane from the CLI (pane ids: tmux list-panes)
 tmux capture-pane -p -S - > pane.txt   # dump a pane's entire scrollback to a file (notes / writeups)
+tmux capture-pane -p -S -50 > pane.txt # last 50 lines of history + the visible screen
+tmux capture-pane -p -S -50 -E -1 > pane.txt   # ... history only (stop just above the screen)
 tmux capture-pane -t %3 -pJS - > pane.txt   # ... of ANOTHER pane, with wrapped lines re-joined (-J) — long hashes/tokens stay whole
 tmux list-panes -F '#{pane_index} #{pane_id} #{pane_active}'   # index (position, shifts) vs %id (permanent) — script with the %id
 
+# capture-pane takes no filename: without -p it fills a paste buffer → -p (stdout) + > file.
+#   -S sign matters: -S -50 = 50 lines BACK into history · -S 50 = line 50 of the VISIBLE screen (usually off the bottom → empty) · -S - = from the very start.
 # send-keys: 'quoted text' is typed literally; Enter / C-c / Escape are key NAMES. Single-quote anything with spaces or $.
 # synchronize-panes danger: C-c and every keystroke go to ALL panes — easy to kill your listener or run target cmds locally.
 #   turn it OFF from the prefix : prompt, not by typing `tmux setw … off` in a shell — that line gets mirrored into every pane too.

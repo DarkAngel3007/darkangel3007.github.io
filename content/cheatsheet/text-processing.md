@@ -5,7 +5,7 @@ draft = false
 weight = 10
 tags = ["cheatsheet", "reference"]
 categories = ["HTB"]
-summary = "cut, awk, sed, grep -oP, sort/uniq, loops/xargs/comm, jq — pulling clean lists out of messy tool output."
+summary = "cut, awk, sed, grep -oP, sort/uniq, loops/xargs/comm, jq, encodings — pulling clean lists out of messy tool output."
 ShowToc = true
 +++
 
@@ -40,6 +40,8 @@ awk '{print $NF}'                    # last field, whatever the count
 ```
 - **Always single-quote the program** (`awk '{print $2}'`) — double quotes let the shell eat `$2`.
 - awk collapses runs of whitespace automatically, so `$2` is robust to extra spaces.
+- **Quote string literals:** `$1=="rot13"`. Bare `$1==rot13` compares against an (empty, unset) awk **variable** → silently no output.
+- Value has spaces in it (`label  several words here`)? Don't list `$2, $3, $4…` — strip the label and print the rest: `sed -n 's/^label *//p'` (or awk `sub(/^label */,""); print`).
 
 ### awk arrays — count / sum / dedupe across lines
 ```bash
@@ -81,6 +83,7 @@ sed -E 's/.*\(([^)]+)\).*/\1/'       # capture text inside parentheses (\1 = gro
 sed -n '5,10p'                       # print only lines 5-10
 sed 's/^[0-9]*: //'                  # strip a leading "1104: " prefix
 sed 's/DOMAIN\\//'                   # drop a DOMAIN\ prefix (\\ = one backslash in sed)
+sed -n 's/^rot13 *//p' f.txt        # strip a label (+ any padding spaces) and print ONLY the lines that had it
 ```
 - **Extract-with-sed skeleton:** `s/ JUNK1 ( KEEP ) JUNK2 /\1/` — the pattern must match the **whole line**; anything it doesn't match survives into the output.
   ```bash
@@ -184,8 +187,29 @@ jq -r '.results[] | select(.length != 4521) | "\(.status) \(.length) \(.input.FU
 - jq is not the shell: `paste`/`cut` don't exist in there → `join(",")`, `split(":")`, `length`.
 - `test()` needs a string; missing fields are `null` → put the default **on the field, before test**: `.x // "" | test(…)`. Only `null` and `false` are falsy — `""` counts as **true**, so `test(…) // ""` keeps everything.
 - `A and B` / `or` / `not` (words, not `&&`). Wrap piped sub-conditions in `( )`.
+- "unexpected end of file, expecting ';' or ')'" = an unclosed bracket — count `(` vs `)`. Avoid deep nesting by **chaining** filters: `select(.enabled) | select(.description // "" | test("pass"; "i"))`.
+- `test(regex; flags)` — flags is a string: `"i"` ignore case, `"x"` extended, `"g"` global.
 - Always `-r` when the output feeds another tool — otherwise every line keeps its `"quotes"`.
 - ffuf triage: a 403 (`backup`) or 302 (`dev`) is a lead too — don't filter to 200 only. `.git/HEAD` 200 = exposed repo → `git-dumper`.
+
+### Encoding — base64, hex, URL, ROT13, JWT
+```bash
+awk '$1=="b64"{print $2}' f | base64 -d          # decode standard base64
+echo -n admin | base64                          # encode — -n! plain echo adds \n: YWRtaW4= vs YWRtaW4K
+echo -n admin | base64 -w0                      # one line, no wrapping (long blobs)
+xxd -r -p <<< 6a77745f736563726574               # hex -> text   (-r reverse, -p plain hex, no offsets)
+echo -n secret | xxd -p                         # text -> hex
+python3 -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.argv[1]))' "$s"   # URL-decode (%2F -> /)
+tr 'A-Za-z' 'N-ZA-Mn-za-m'                      # ROT13 (self-inverse: same command encodes and decodes)
+echo "$JWT" | cut -d. -f2 | basenc --base64url -d | jq .   # JWT payload (header.PAYLOAD.signature)
+```
+- **Recognise it:** only `0-9a-f`, even length → hex. `A-Za-z0-9+/` ending in `=`/`==` → base64. Has `-`/`_`, no padding → base64**url**. Starts `eyJ` → base64 of `{"` (JSON / JWT). `%2F` `%3D` → URL-encoded.
+- Base64 ending in `K` (or `Cg==` alone) = a **trailing newline** got encoded — the usual reason a decoded token/password "doesn't work".
+- `base64 -d` dying **partway** ("invalid input" after some text) → look at the char where it stopped: `-` or `_` = it's base64url → `basenc --base64url -d` (no basenc: `tr '_-' '/+'`, then pad with `=` to a multiple of 4).
+- `tr` ranges must ascend: `N-M` → "reverse collating sequence order". A wrap-around is two ranges: `N-ZA-M`.
+- Python one-liner shape: `python3 -c '<code>' "$value"` → the value arrives as `sys.argv[1]`. Only the `import` needs a `;` — calls nest: `print(unquote(x))`.
+- Worth a shell function in `~/.bashrc`: `urldecode(){ python3 -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.argv[1]))' "$1"; }`
+- JWT header says `HS256` = signed with a shared secret. A leaked secret elsewhere on the box (config, hex blob) means you can sign your own claims.
 
 ### Worked recipes (the ones that keep coming up)
 ```bash
@@ -221,3 +245,4 @@ tail -n +2 data.csv | cut -d',' -f3
 # build a numeric wordlist (port fuzzing etc.)
 seq 0 65535 > ports.txt        # or inline: -w <(seq 0 65535)
 ```
+
