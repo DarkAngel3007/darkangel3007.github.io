@@ -5,7 +5,7 @@ draft = false
 weight = 10
 tags = ["cheatsheet", "reference"]
 categories = ["HTB"]
-summary = "cut, awk, sed, grep -oP, sort/uniq, loops/xargs/comm, jq, encodings — pulling clean lists out of messy tool output."
+summary = "cut, awk, sed, grep -oP, find, sort/uniq, loops/xargs/comm, jq, encodings — pulling clean lists out of messy tool output."
 ShowToc = true
 +++
 
@@ -57,6 +57,13 @@ awk '{b[$1]+=$10} END {for (ip in b) print b[ip], ip}' access.log | sort -rn  # 
 - A bare `/re/` already tests the whole line — `$0 ~ /re/` is just the long form. `&&` binds tighter than `||`, so bracket the or-part: `(A || B) && !seen[$1]++`.
 - `for (k in arr)` prints in **hash order**, not file order — `!seen[...]++` keeps the order and needs no `END`.
 - Don't trust `$NF` to be the status code if lines can carry trailing junk — anchor it instead (`/" 500( |$)/` = right after the closing quote).
+```bash
+awk -F: '/:::$/ {u=$1; sub(/.*\\/, "", u); n[$4]++; who[$4] = who[$4] (who[$4] ? "," : "") u}
+  END {for (h in n) if (n[h] > 1) print n[h], h, who[h]}' secretsdump.txt   # password REUSE: count hash user1,user2
+```
+- **Concatenation = juxtaposition.** awk has no `+` or `.` for strings: `a b` (side by side) joins them. `who[k] = who[k] "," u` appends.
+- **Comma only between items:** `(cond ? A : B)` is the ternary. `(who[k] ? "," : "")` adds a comma only once the list already has something in it. Bracket the ternary when you concatenate it.
+- Filter in `END` with a normal `if`: `for (h in n) if (n[h] > 1) print …` → only the hashes seen more than once.
 
 ### awk — pass values in, quoted fields, two-file joins
 ```bash
@@ -72,6 +79,14 @@ awk -F: 'NR==FNR {c[$1]; next} /:::$/ && $4 in c {print $1}' cracked.txt secrets
 - **Set vs lookup table:** `c[$1]` only records that the key exists (good for `KEY in c`). `c[$1]=$2` stores a value **per key** → read it back with `c[$4]`. A plain variable (`pass=$2`) holds ONE value — every line overwrites it, so every match prints the last one.
 ```bash
 awk -F: 'NR==FNR {c[$1]=$2; next} /:::$/ && $4 in c && c[$4]!="" {print $1":"c[$4]}' cracked.txt secretsdump.txt   # user:password (drops empty-hash Guest)
+```
+- **Case-insensitive join:** lowercase the **key only** on both sides (`tolower($1) in en`; jq `ascii_downcase`) and print the original line, so the output keeps its real casing.
+- **Joining two command outputs:** feed them in as files with process substitution: `awk '…' <(cmd1) <(cmd2)`. File 1 = the first `<( )`.
+- The second-file rule must **exist**. `NR==FNR{…; next}` alone loads file 1 and prints nothing. A bare pattern (`tolower($1) in en`) is a rule whose default action is `print`.
+```bash
+awk -F: 'NR==FNR {en[$1]; next} tolower($1) in en' \
+  <(jq -r '.[] | select(.enabled) | .samaccountname | ascii_downcase' ad_users.json) \
+  userpass.txt                                         # keep only cracked creds for ENABLED accounts
 ```
 - `sub(/.*\\/, "", $1)` = sed's `s///` on just one field (here: strip `DOMAIN\`). `-v OFS=:` makes `print a, b` join with `:`.
 - `OFS` is a **variable**, not a flag — set it with `-v OFS=:`. `awk -OFS:` silently runs as `-O -F'S:'` (no error, wrong output). For two fields `$1":"$1` is shorter; `awk -F, -v OFS=: '{$1=$1}1'` rewrites a whole CSV as colon-separated.
@@ -113,6 +128,9 @@ sed -e 's/.*/&@manager.htb/' -e 's/^/smtp:/' users.txt   # raven -> smtp:raven@m
 - `/re1/,/re2/` ranges: re-arm for every block; if re2 never matches (truncated dump) it prints to **EOF**. Use full, anchored markers — a stray "BEGIN … END" sentence fools `/BEGIN/,/END/`, and `OPENSSH` misses `RSA` keys.
 - `-i.bak` — the suffix must be **glued on**. `-i .bak` = no backup, and `.bak` is read as the script ("unknown command: `.'").
 - `-e` edits run in order on each line; `;` inside one script works too. Put an address before any command to scope it.
+- **Once you use `-e`, every script needs its own `-e`.** `sed -nE 's/a/b/p' -e 's/c/d/p' f` reads the first script as a **filename** ("can't read s/a/b/p: No such file").
+- Junk on both sides: the keeper is a **negated class up to its terminator** (`CN=([^,]+)`), and the tail must be **matched** (`,.*`) or it stays stuck to the result (`svc_ldapCN=Users,…`). Only bracket what you keep: `,.*`, not `,(.*)`.
+- Typo watch: `\/1` is a literal `/1`. The backreference is `\1`.
 
 ### grep — filter, and extract with -oP
 ```bash
@@ -127,13 +145,38 @@ grep -oP '(?<=\()\w+(?=\))'          # print ONLY text inside ( ) — Perl looka
 grep -oP '(?<=\\)\S+(?= \(SidTypeUser\))'   # lookupsid -> usernames, users only, ONE command
 #   lookarounds must sit RIGHT NEXT TO the match — put the whole gap (" (SidType...") inside (?=...)
 #   \w = [A-Za-z0-9_] — it drops the $ in SVC_SQL$. Use \S+ ("up to the next space") for names.
+grep -oP '(?<=data=)[^& ]+' web.log       # value of a URL query parameter: stops at the next & or space
+#   once a negated class bounds the value, DROP the lookahead: [^& ]+(?= HTTP) MISSES ?data=X&page=2
+#   \S+ is too greedy for parameters: it swallows "&page=2"
 grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}'   # extract IPs (group+{3} repeat)
 grep -oE '[A-Za-z0-9._-]+@[A-Za-z0-9.-]+' # extract emails
 #   a char class matches ONE char — add +/*/{n} for a run: [a-z] -> [a-z]+
 #   always single-quote the regex so the shell doesn't eat $ \ * 
-# find files by extension on a box:
-find / -name '*.sh' 2>/dev/null      # or: ls -la | grep '\.sh$'
+# finding files on a box: see the find section below
 ```
+
+### find — hunting the filesystem after a foothold
+```bash
+find / -type f \( -name '*.php' -o -name '.env' -o -name '*.conf' \) 2>/dev/null   # configs; quote globs, \( \) for OR
+find / -type f -perm -4000 2>/dev/null                    # SUID        (-2000 = SGID)
+find / -type f -perm /6000 -printf '%m %u %p\n' 2>/dev/null | sort -n   # SUID OR SGID, as "mode owner path"
+find / \( -path /proc -o -path /sys \) -prune -o -type f -perm -o+w -print 2>/dev/null   # world-writable files, noise pruned
+find / -type d -perm -o+w 2>/dev/null                     # writable dirs (uploads/, script dirs)
+find / -type f -mtime -1 2>/dev/null                      # changed in the last 24 h   (-mmin -60 = last hour)
+find / -type f -newer /etc/hostname 2>/dev/null           # changed since the box was built
+find /var/www /opt /home -type f -exec grep -li 'pass' {} + 2>/dev/null   # files whose CONTENTS mention pass
+find / -name '.*' ! -name . -type f 2>/dev/null           # hidden files (.bash_history, .env, .git-credentials)
+find / -type f -size +1M -path '*backup*' 2>/dev/null     # big backups / dumps
+find / -name '*.zip' -print0 2>/dev/null | xargs -0 ls -l # spaces in names survive (-print0 + xargs -0)
+```
+- Tests are **ANDed** left to right; `-o` is OR. Without parens, `-type f -name A -o -name B` means `(-type f AND A) OR B`. Group with `\( … \)`, which needs escaping and spaces around it.
+- Always `2>/dev/null` on a real box: "Permission denied" on every directory you can't read buries the results.
+- **`-perm` has three forms:** `-perm -4000` = these bits are set (others may be too), which is usually what you want. `-perm /6000` = **any** of these bits. `-perm 4755` = **exactly** this mode, so a `4750` SUID binary goes missing.
+- `-prune` skips a subtree but needs an explicit `-print` at the end; otherwise the pruned path itself gets printed.
+- `-exec cmd {} +` runs `cmd` once with many files (fast). `-exec cmd {} \;` runs it once per file. `{}` = the file.
+- Plain `find | xargs` splits names on spaces (`old site backup.zip` → three missing files). Use `-print0 | xargs -0`, or skip xargs with `-exec … {} +`.
+- What to look for: SUID binaries that aren't standard (custom paths, `vim`/`find`/`python` → GTFOBins), writable scripts that root's crontab runs, recently touched files on an old box, and `.bak`/`.old`/dumps/keys.
+- Grepping for `pass` misses `mysql -pS3cret` in `.bash_history`. Read the history files directly.
 
 ### sort / uniq / wc / tr
 ```bash
@@ -143,6 +186,8 @@ wc -l                                # count lines
 tr 'A-Z' 'a-z' < users.txt > users_lower.txt   # lowercase (case matters for pw sprays!)
 tr -d '\r'                           # strip carriage returns from Windows output
 tr -s ' '                            # squeeze repeated spaces into one
+paste -sd,                           # join ALL lines into one: a,b,c,d
+paste -d: - -                        # join lines in PAIRS: a:b / c:d   (each - = next line of stdin)
 ```
 
 ### Loops / xargs / comm — one action per line
@@ -207,6 +252,7 @@ echo "$JWT" | cut -d. -f2 | basenc --base64url -d | jq .   # JWT payload (header
 - Base64 ending in `K` (or `Cg==` alone) = a **trailing newline** got encoded — the usual reason a decoded token/password "doesn't work".
 - `base64 -d` dying **partway** ("invalid input" after some text) → look at the char where it stopped: `-` or `_` = it's base64url → `basenc --base64url -d` (no basenc: `tr '_-' '/+'`, then pad with `=` to a multiple of 4).
 - `tr` ranges must ascend: `N-M` → "reverse collating sequence order". A wrap-around is two ranges: `N-ZA-M`.
+- **In a pipeline, read stdin** instead of copying the value into a variable by hand: `… | python3 -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.stdin.read().strip()))' | base64 -d`. `.strip()` drops the trailing newline.
 - Python one-liner shape: `python3 -c '<code>' "$value"` → the value arrives as `sys.argv[1]`. Only the `import` needs a `;` — calls nest: `print(unquote(x))`.
 - Worth a shell function in `~/.bashrc`: `urldecode(){ python3 -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.argv[1]))' "$1"; }`
 - JWT header says `HS256` = signed with a shared secret. A leaked secret elsewhere on the box (config, hex blob) means you can sign your own claims.
@@ -232,6 +278,15 @@ awk '/^-----BEGIN .*PRIVATE KEY-----$/{n++; f="key"n}
      /^-----END .*PRIVATE KEY-----$/{close(f); f=""}' dump.txt     # -> key1, key2, ... then chmod 600 key*
 #   BEGIN sets the filename, f (non-empty = true) writes lines, END closes + clears so junk is skipped
 #   regex does nothing? test it alone first: grep -c 'PATTERN' file  (0 = typo — e.g. PRIVATEKEY)
+
+# ini config -> spray-ready user:pass lines (one sed, several -e, then pair the lines)
+sed -nE -e 's/^user = (.*)/\1/p' -e 's/^pass = (.*)/\1/p' \
+        -e 's/^bind_dn = CN=([^,]+),.*/\1/p' -e 's/^bind_pw = "([^"]*)"/\1/p' app.conf | paste -d: - -
+#   -> webapp:W3bApp_DB!2026 / svc_ldap:Ld@pB1nd#99   (relies on file order: user before pass, dn before pw)
+
+# credential leaked in a web log: query param -> URL-decode -> base64
+grep -oP '(?<=data=)[^& ]+' web.log \
+  | python3 -c 'import sys,urllib.parse;print(urllib.parse.unquote(sys.stdin.read().strip()))' | base64 -d
 
 # nmap greppable: pull just the open-port numbers
 grep -oP '\d+/open' scan.gnmap | cut -d/ -f1 | sort -un | paste -sd,   # -> 22,80,445,...
